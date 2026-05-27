@@ -1,0 +1,36 @@
+# Reusable polyglot SCA workflow using OSV-Scanner.
+#
+# Called from consuming repos via:
+#   jobs:
+#     osv-scanner:
+#       uses: <ORG>/.github/.github/workflows/security-osv-scanner.yaml@main
+
+name: SCA (OSV-Scanner)
+
+on:
+  workflow_call:
+    inputs:
+      scan-args:
+        description: >
+          osv-scanner arguments, one per line (cannot set --format/--output;
+          the reusable workflow manages SARIF output itself).
+        type: string
+        default: |-
+          --recursive
+          --skip-git
+          ./
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+jobs:
+  osv-scanner:
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@v2.3.8
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    with:
+      scan-args: ${{ inputs.scan-args }}

@@ -1,0 +1,59 @@
+# Reusable Go SCA workflow using govulncheck.
+#
+# Called from consuming repos via:
+#   jobs:
+#     govulncheck:
+#       uses: <ORG>/.github/.github/workflows/security-govulncheck.yaml@main
+#       with:
+#         go-version: '1.25'
+#
+# Behavior:
+#   - Uses golang/govulncheck-action, which handles checkout, Go toolchain
+#     setup, and running govulncheck.
+#   - Performs reachability analysis: only vulnerabilities actually invoked
+#     from the codebase are flagged (much higher signal than manifest-only SCA).
+#   - Emits SARIF and uploads to Code Scanning.
+
+name: SCA (govulncheck)
+
+on:
+  workflow_call:
+    inputs:
+      go-version:
+        description: 'Go toolchain version. `stable` follows the latest stable release.'
+        type: string
+        default: 'stable'
+      working-directory:
+        description: 'Module root (directory containing go.mod)'
+        type: string
+        default: '.'
+      packages:
+        description: 'Package patterns to scan'
+        type: string
+        default: './...'
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  govulncheck:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - id: govulncheck
+        uses: golang/govulncheck-action@v1
+        with:
+          go-version-input: ${{ inputs.go-version }}
+          go-package: ${{ inputs.packages }}
+          work-dir: ${{ inputs.working-directory }}
+          output-format: sarif
+          output-file: govulncheck.sarif
+
+      - name: Upload SARIF to Code Scanning
+        if: always() && hashFiles(format('{0}/govulncheck.sarif', inputs.working-directory)) != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: ${{ inputs.working-directory }}/govulncheck.sarif
+          category: govulncheck

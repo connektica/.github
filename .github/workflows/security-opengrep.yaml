@@ -1,0 +1,73 @@
+# Reusable SAST workflow using opengrep.
+#
+# Called from consuming repos via:
+#   jobs:
+#     opengrep:
+#       uses: <ORG>/.github/.github/workflows/security-opengrep.yaml@main
+#
+# Behavior:
+#   - Runs opengrep against the repo, emits SARIF, uploads to Code Scanning.
+#   - Audit-only: findings are reported but never fail the job.
+
+name: SAST (opengrep)
+
+on:
+  workflow_call:
+    inputs:
+      config:
+        description: >
+          opengrep config. Path (e.g. `.opengrep/rules.yml`),
+          registry ref (e.g. `p/owasp-top-ten`), or `auto` for autodetection.
+        type: string
+        default: 'p/owasp-top-ten'
+      severity:
+        description: 'Minimum severity to report: INFO | WARNING | ERROR'
+        type: string
+        default: 'WARNING'
+      working-directory:
+        description: 'Directory to scan'
+        type: string
+        default: '.'
+
+permissions:
+  contents: read
+  security-events: write   # required to upload SARIF to Code Scanning
+  actions: read
+
+jobs:
+  opengrep:
+    name: opengrep
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history enables diff-aware scans
+
+      - name: Install opengrep
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/opengrep/opengrep/main/install.sh | bash
+          echo "${HOME}/.opengrep/cli/latest" >> "${GITHUB_PATH}"
+
+      - name: Run opengrep
+        id: scan
+        continue-on-error: true   # audit-only: report findings, never fail the job
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          opengrep scan \
+            --config="${{ inputs.config }}" \
+            --severity="${{ inputs.severity }}" \
+            --sarif --output=opengrep.sarif \
+            --metrics=off \
+            --error \
+            .
+
+      - name: Upload SARIF to Code Scanning
+        # Always upload, even if scan failed — partial results are still useful.
+        # Skipped automatically on fork PRs (no security-events: write permission there).
+        if: always() && hashFiles(format('{0}/opengrep.sarif', inputs.working-directory)) != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: ${{ inputs.working-directory }}/opengrep.sarif
+          category: opengrep
